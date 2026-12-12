@@ -1,0 +1,16 @@
+{
+  "name": "kuma-travel-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "KUMA AI 旅行創作工廠 — 純瀏覽器旅行素材創作工具（GitHub Pages 可部署）",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "playwright test",
+    "vendor": "node tools/vendor.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "jszip": "3.10.1"
+  }
+}

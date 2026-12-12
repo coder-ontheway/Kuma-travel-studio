@@ -1,0 +1,17 @@
+name = "kuma-ai-proxy"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# 允許呼叫此代理的網站（你的 GitHub Pages 網址，不含路徑）
+ALLOWED_ORIGIN = "https://coder-ontheway.github.io"
+# 文字模型（可改成 claude-haiku-5-5 以降低成本）
+CLAUDE_MODEL = "claude-opus-5-5"
+# 圖片模型（OpenAI）
+OPENAI_IMAGE_MODEL = "gpt-image-1"
+
+# 金鑰請用指令設定為 Secret（不要寫在這個檔案）：
+#   npx wrangler secret put ANTHROPIC_API_KEY
+#   npx wrangler secret put OPENAI_API_KEY      （需要 AI 圖片時）
+#   npx wrangler secret put ACCESS_CODE         （選填：存取密碼，防止他人盜用）
