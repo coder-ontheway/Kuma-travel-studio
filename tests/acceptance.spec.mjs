@@ -355,7 +355,21 @@ test('13 短影音（實驗）：3 張照片錄製 5 秒 720p 影片', async () 
   expect(info.size).toBeGreaterThan(10_000);
   const dur = await page.locator('.video-result').evaluate(async (v) => { if (!isFinite(v.duration)) { v.currentTime = 1e6; await new Promise((r) => (v.ondurationchange = r)); } return v.duration; });
   expect(dur).toBeGreaterThan(3.5);
-  test.info().annotations.push({ type: 'video', description: `${info.name} ${info.type} ${Math.round(info.size / 1024)}KB ${dur.toFixed(1)}s` });
+  // 影片卡片上的下載按鈕
+  const dl = await download(() => page.locator('.card', { has: page.locator('.video-result') }).getByRole('button', { name: '⬇ 下載影片' }).click());
+  expect(dl.name).toBe(info.name);
+  expect(dl.buf.length).toBe(info.size);
+  // 下載頁也列出短影音，且可單獨下載、會放進 ZIP
+  await page.goto('/#/export');
+  await expect(page.locator('#video-card')).toContainText(info.name);
+  const dl2 = await download(() => page.locator('#video-card').getByRole('button', { name: '⬇ 下載影片' }).click());
+  expect(dl2.buf.length).toBe(info.size);
+  const zr = await download(() => page.locator('#zip-btn').click());
+  const zip = await JSZip.loadAsync(zr.buf);
+  const vfile = Object.keys(zip.files).find((f) => f.endsWith(`影片/${info.name}`));
+  expect(vfile).toBeTruthy();
+  expect((await zip.file(vfile).async('uint8array')).length).toBe(info.size);
+  test.info().annotations.push({ type: 'video', description: `${info.name} ${info.type} ${Math.round(info.size / 1024)}KB ${dur.toFixed(1)}s; 卡片下載、下載頁下載、ZIP 內含皆通過` });
 });
 
 test('14 清除本次所有素材與暫存', async () => {

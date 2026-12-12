@@ -1,6 +1,7 @@
 // STEP 5-7：下載成品＋結束創作
 import { state } from '../core/state.js';
-import { h, toast, downloadBlob, progressBar, modal } from '../core/ui.js';
+import { h, toast, downloadBlob, progressBar, modal, isAppleMobile } from '../core/ui.js';
+import { videoSaveButtons } from '../video/view.js';
 import { MODULES } from '../modules/index.js';
 import { buildZip, estimateZipBytes, renderModuleImages, copyBundleText } from '../core/export.js';
 import { formatBytes } from '../core/assets.js';
@@ -25,7 +26,7 @@ export function exportView(main) {
   zipBtn.onclick = async () => {
     if (!chosen.size && !(state.generatedVideos || []).length && !state.copy?.chosen) return toast('還沒有可下載的作品', 'warn');
     const e = estimateZipBytes({ modules: [...chosen], includeVideos, format });
-    if (e.bytes > MOBILE_ZIP_WARN && /iPhone|iPad|Android/i.test(navigator.userAgent)) {
+    if (e.bytes > MOBILE_ZIP_WARN && (/Android/i.test(navigator.userAgent) || isAppleMobile())) {
       toast('素材包較大，手機可能記憶體不足。建議分模組下載，或取消勾選原始影片。', 'warn', 8000);
     }
     const pb = progressBar();
@@ -91,11 +92,19 @@ export function exportView(main) {
           h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: includeVideos, onchange: (e) => ((includeVideos = e.target.checked), updateEst()) }), h('span', {}, `包含上傳的原始影片（${state.assets.filter((a) => a.kind === 'video').length} 部）`)),
           h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: includeOriginals, onchange: (e) => (includeOriginals = e.target.checked) }), h('span', {}, '包含原始照片')),
           h('p', { class: 'muted' }, state.copy?.chosen ? '✔ 會一併放入 FB 貼文文案 TXT' : '尚未挑選文案（可到 FB 文案中心挑選，會一起打包）'),
-          vids.length ? h('p', { class: 'muted' }, `✔ 會一併放入 ${vids.length} 部短影音`) : null,
+          h('p', { class: 'muted' }, vids.length ? `✔ 會一併放入 ${vids.length} 部短影音` : '尚未製作短影音（見下方說明）'),
           est,
           zipBtn,
         ),
-        vids.length ? h('div', { class: 'card' }, h('h3', {}, '短影音'), vids.map((v) => h('div', { class: 'row between' }, h('span', {}, `${v.name}（${formatBytes(v.blob.size)}）`), h('button', { class: 'btn btn-sm', onclick: () => downloadBlob(v.blob, v.name) }, '下載')))) : null,
+        h(
+          'div',
+          { class: 'card', id: 'video-card' },
+          h('h3', {}, '🎞️ 短影音'),
+          vids.length
+            ? vids.map((v) => h('div', { class: 'row between' }, h('span', {}, `${v.name}（${formatBytes(v.blob.size)}）`), videoSaveButtons(v)))
+            : h('p', { class: 'muted' }, '還沒有製作短影音。短影音不會自動產生，請到「旅行短影音」按「⏺ 錄製並輸出影片」，完成後會出現在這裡並一起放進 ZIP。', ' ', h('a', { href: '#/video' }, '去製作短影音 →')),
+          isAppleMobile() && vids.length ? h('p', { class: 'note' }, 'iPhone／iPad：按「儲存到相簿／分享」→「儲存影片」即可存到照片 App，最方便上傳 Facebook。') : null,
+        ),
         h('div', { class: 'card' }, h('h3', {}, '文案'), h('p', {}, state.copy?.chosen ? '已挑選文案，可單獨下載 TXT。' : '尚未挑選文案。'), h('div', { class: 'row' }, h('a', { href: '#/copy', class: 'btn btn-sm' }, '編輯文案'), state.copy?.chosen ? h('button', { class: 'btn btn-sm', onclick: () => downloadBlob(new Blob(['﻿' + copyBundleText()], { type: 'text/plain;charset=utf-8' }), 'KUMA_FB_post.txt') }, '⬇ 下載 TXT') : null)),
         h(
           'div',

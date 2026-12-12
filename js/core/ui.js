@@ -79,6 +79,23 @@ export function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
+// iPhone／iPad（iPadOS 會偽裝成 Mac，所以也檢查觸控點）
+export const isAppleMobile = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+// 用系統分享面板儲存（iPhone／iPad 可直接「儲存影片」到照片 App）。成功回傳 true。
+export async function shareFile(blob, filename, title = '') {
+  try {
+    const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+    if (!navigator.canShare?.({ files: [file] })) return false;
+    await navigator.share({ files: [file], title });
+    return true;
+  } catch (e) {
+    if (e?.name === 'AbortError') return true; // 使用者自己關掉分享面板
+    console.warn('share failed', e);
+    return false;
+  }
+}
+
 export async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
