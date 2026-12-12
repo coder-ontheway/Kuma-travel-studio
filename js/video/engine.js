@@ -12,11 +12,16 @@ export const VIDEO_RATIOS = {
   '16:9': { w: 1920, h: 1080, name: '16:9 橫式' },
 };
 
-export function pickMime() {
+// withAudio=false 時不指定音訊編碼：Safari 在沒有音軌卻指定 mp4a 時可能錄出空檔
+export function pickMime(withAudio = false) {
   if (typeof MediaRecorder === 'undefined') return null;
-  const cands = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  const cands = withAudio
+    ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+    : ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
   return cands.find((m) => MediaRecorder.isTypeSupported(m)) || null;
 }
+
+const isSafari = () => /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent);
 
 export function buildTimeline(cfg) {
   const segs = [];
@@ -238,7 +243,7 @@ export class VideoEngine {
 
 // 錄製：回傳 { blob, mime }
 export async function recordVideo(canvas, cfg, { onProgress, musicFile } = {}) {
-  const mime = pickMime();
+  const mime = pickMime(!!musicFile);
   if (!mime) throw new Error('這個瀏覽器不支援影片錄製（MediaRecorder）。請改用電腦版 Chrome、Edge 或 Safari 14.1 以上。');
   if (!canvas.captureStream) throw new Error('這個瀏覽器不支援畫布錄影（captureStream）。');
   const engine = new VideoEngine(canvas, cfg);
@@ -262,12 +267,14 @@ export async function recordVideo(canvas, cfg, { onProgress, musicFile } = {}) {
   }
   const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: cfg.lowRes ? 4_000_000 : 8_000_000 });
   const chunks = [];
-  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  rec.ondataavailable = (e) => e.data && e.data.size && chunks.push(e.data);
   const done = new Promise((res, rej) => {
     rec.onstop = res;
     rec.onerror = (e) => rej(e.error || new Error('錄製失敗'));
   });
-  rec.start(1000);
+  // Safari 用分段（timeslice）錄製時，部分版本會產生無法播放或空白的 MP4，所以一次錄完
+  if (isSafari()) rec.start();
+  else rec.start(1000);
   if (audio) audio.play().catch(() => {});
   await new Promise((res) => engine.play({ onTick: (p) => onProgress?.(p), onEnd: res, audio }));
   await new Promise((r) => setTimeout(r, 200));
@@ -281,5 +288,7 @@ export async function recordVideo(canvas, cfg, { onProgress, musicFile } = {}) {
   }
   actx?.close();
   const type = mime.split(';')[0];
-  return { blob: new Blob(chunks, { type }), mime: type };
+  const blob = new Blob(chunks, { type });
+  if (!blob.size) throw new Error('錄製結果是空的影片。請保持此分頁在前景、不要切換 App 或鎖定螢幕，再試一次；也可以改用「省電 720p」。');
+  return { blob, mime: type };
 }

@@ -1,6 +1,6 @@
 // 模組 8：旅行短影音製作（實驗功能）
 import { state } from '../core/state.js';
-import { h, toast, downloadBlob, progressBar } from '../core/ui.js';
+import { h, toast, downloadBlob, progressBar, isAppleMobile, shareFile } from '../core/ui.js';
 import { VideoEngine, VIDEO_RATIOS, recordVideo, pickMime, buildTimeline } from './engine.js';
 import { formatBytes } from '../core/assets.js';
 
@@ -14,7 +14,7 @@ const cfg = {
   outroText: '下一站，見！',
   subtitles: true,
   musicVolume: 0.8,
-  lowRes: /iPhone|Android/i.test(navigator.userAgent),
+  lowRes: /iPhone|Android/i.test(navigator.userAgent) || isAppleMobile(),
   clips: [],
 };
 let musicFile = null;
@@ -31,7 +31,7 @@ export function videoView(main) {
   const canvas = h('canvas', { class: 'video-canvas', 'aria-label': '短影音預覽' });
   let engine = null;
   const info = h('p', { class: 'muted' });
-  const out = h('div', { class: 'stack' });
+  const out = h('div', { class: 'stack' }, ...(state.generatedVideos || []).slice().reverse().map(videoCard));
 
   const refreshInfo = () => {
     const tl = buildTimeline(cfg);
@@ -75,10 +75,10 @@ export function videoView(main) {
       const url = URL.createObjectURL(blob);
       state.generatedVideos.push({ name, blob, url });
       pb.el.remove();
-      out.append(
-        h('div', { class: 'card' }, h('video', { src: url, controls: true, playsInline: true, class: 'video-result' }), h('div', { class: 'row between' }, h('span', {}, `${name}（${formatBytes(blob.size)}）`), h('button', { class: 'btn btn-primary btn-sm', onclick: () => downloadBlob(blob, name) }, '⬇ 下載')), ext === 'webm' ? h('p', { class: 'note' }, '此瀏覽器只能輸出 WebM。建議改用 Safari 或新版 Chrome 以取得 MP4，或先轉檔成 MP4 再上傳 Facebook。') : null),
-      );
-      toast('短影音已完成，也會一併放入 ZIP 素材包', 'ok');
+      const card = videoCard({ name, blob, url });
+      out.prepend(card);
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      toast(isAppleMobile() ? '短影音已完成！按「儲存到相簿」即可存到照片 App，也會一併放入 ZIP' : '短影音已完成，也會一併放入 ZIP 素材包', 'ok', 6000);
     } catch (e) {
       pb.el.remove();
       toast(e.message || '錄製失敗', 'error', 8000);
@@ -141,4 +141,40 @@ export function videoView(main) {
   renderClips();
   if (cfg.clips.length) previewOnce();
   return () => engine?.dispose();
+}
+
+// 影片的儲存按鈕：iPhone／iPad 優先用分享面板（可「儲存影片」到照片 App），其他裝置直接下載
+export function videoSaveButtons(v) {
+  const canShare = (() => {
+    try {
+      return !!navigator.canShare?.({ files: [new File([v.blob], v.name, { type: v.blob.type })] });
+    } catch {
+      return false;
+    }
+  })();
+  const download = () => {
+    downloadBlob(v.blob, v.name);
+    if (isAppleMobile()) toast('影片會存到「檔案」App 的「下載項目」。想存到照片 App，請改按「儲存到相簿」。', 'info', 7000);
+  };
+  const share = async () => {
+    const ok = await shareFile(v.blob, v.name, v.name);
+    if (!ok) download();
+  };
+  return h(
+    'div',
+    { class: 'row' },
+    canShare ? h('button', { class: `btn ${isAppleMobile() ? 'btn-primary' : ''} btn-sm`, onclick: share }, isAppleMobile() ? '📲 儲存到相簿／分享' : '↗ 分享') : null,
+    h('button', { class: `btn ${canShare && isAppleMobile() ? '' : 'btn-primary'} btn-sm`, onclick: download }, '⬇ 下載影片'),
+  );
+}
+
+export function videoCard(v) {
+  const ext = v.name.split('.').pop();
+  return h(
+    'div',
+    { class: 'card' },
+    h('video', { src: v.url, controls: true, playsInline: true, class: 'video-result' }),
+    h('div', { class: 'row between' }, h('span', {}, `${v.name}（${formatBytes(v.blob.size)}）`), videoSaveButtons(v)),
+    ext === 'webm' ? h('p', { class: 'note' }, '此瀏覽器只能輸出 WebM。建議改用 Safari 或新版 Chrome 以取得 MP4，或先轉檔成 MP4 再上傳 Facebook。') : null,
+  );
 }
