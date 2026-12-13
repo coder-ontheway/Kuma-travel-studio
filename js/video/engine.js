@@ -23,6 +23,66 @@ export function pickMime(withAudio = false) {
 
 const isSafari = () => /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent);
 
+// 「完整照片」版面：照片完整顯示（不裁切），背景是同一張照片的模糊放大版
+function blurredCover(ctx, src, W, H, cheap = false) {
+  const sw = src.videoWidth || src.width;
+  const sh = src.videoHeight || src.height;
+  if (!sw || !sh) return;
+  ctx.save();
+  if (!cheap && typeof ctx.filter === 'string') {
+    // 支援 Canvas filter 的瀏覽器：直接高斯模糊
+    const k = Math.max(W / sw, H / sh) * 1.12;
+    ctx.filter = `blur(${Math.round(Math.min(W, H) * 0.035)}px)`;
+    ctx.drawImage(src, (W - sw * k) / 2, (H - sh * k) / 2, sw * k, sh * k);
+    ctx.filter = 'none';
+  } else {
+    // 不支援時：縮小再分段放大，得到柔和的模糊
+    const a = blurredCover.a || (blurredCover.a = document.createElement('canvas'));
+    const b = blurredCover.b || (blurredCover.b = document.createElement('canvas'));
+    a.width = 24;
+    a.height = Math.max(1, Math.round((24 * H) / W));
+    b.width = 96;
+    b.height = Math.max(1, Math.round((96 * H) / W));
+    const ac = a.getContext('2d');
+    const k = Math.max(a.width / sw, a.height / sh);
+    ac.drawImage(src, (a.width - sw * k) / 2, (a.height - sh * k) / 2, sw * k, sh * k);
+    const bc = b.getContext('2d');
+    bc.imageSmoothingEnabled = true;
+    bc.drawImage(a, 0, 0, b.width, b.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(b, -W * 0.05, -H * 0.05, W * 1.1, H * 1.1);
+  }
+  ctx.fillStyle = 'rgba(255,255,255,.18)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
+
+// 完整照片的位置（保留下方字幕區，字幕不會蓋到照片）
+export function fitBox(W, H, u, captionBand) {
+  const m = Math.round(Math.min(W, H) * 0.045);
+  return { x: m, y: m, w: W - m * 2, h: H - m * 2 - captionBand };
+}
+
+function drawContain(ctx, src, box, u) {
+  const sw = src.videoWidth || src.width;
+  const sh = src.videoHeight || src.height;
+  if (!sw || !sh) return;
+  const k = Math.min(box.w / sw, box.h / sh);
+  const w = sw * k;
+  const h = sh * k;
+  const x = box.x + (box.w - w) / 2;
+  const y = box.y + (box.h - h) / 2;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,.3)';
+  ctx.shadowBlur = 24 * u;
+  ctx.shadowOffsetY = 6 * u;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+  ctx.drawImage(src, x, y, w, h);
+}
+
 export function buildTimeline(cfg) {
   const segs = [];
   const total = cfg.duration;
@@ -57,6 +117,12 @@ export class VideoEngine {
     this.running = false;
   }
 
+  // 有字幕時在照片下方保留字幕區
+  captionBand(seg) {
+    if (this.cfg.layout === 'fill' || seg.kind !== 'clip' || !this.cfg.subtitles || !seg.clip.caption) return 0;
+    return Math.round(150 * this.u);
+  }
+
   async prepare(i) {
     const seg = this.tl.segs[i];
     if (!seg || this.prep.has(i)) return;
@@ -82,6 +148,17 @@ export class VideoEngine {
     }
     const img = await getWorkImage(id);
     if (!img) return;
+    if (this.cfg.layout !== 'fill') {
+      // 完整照片：先合成「模糊背景＋完整照片」；片頭片尾只用模糊背景，不讓標題壓在照片上
+      const c = document.createElement('canvas');
+      c.width = this.W;
+      c.height = this.H;
+      const cx = c.getContext('2d');
+      blurredCover(cx, img, this.W, this.H);
+      if (seg.kind === 'clip') drawContain(cx, img, fitBox(this.W, this.H, this.u, this.captionBand(seg)), this.u);
+      this.prep.set(i, { canvas: c, fit: true });
+      return;
+    }
     // 複製成輸出尺寸（略大於畫面，供 Ken Burns 推近效果），避免快取釋放
     const c = document.createElement('canvas');
     c.width = Math.round(this.W * 1.12);
@@ -128,7 +205,15 @@ export class VideoEngine {
         v.currentTime = (seg.clip.trimStart || 0) + lt;
         v.play().catch(() => {});
       }
-      drawPhoto(ctx, v.videoWidth ? v : null, 0, 0, W, H, {});
+      if (cfg.layout !== 'fill' && v.videoWidth) {
+        blurredCover(ctx, v, W, H, true); // 影片每一格都要畫，用較省效能的模糊
+        drawContain(ctx, v, fitBox(W, H, u, this.captionBand(seg)), u);
+      } else drawPhoto(ctx, v.videoWidth ? v : null, 0, 0, W, H, {});
+    } else if (p?.fit) {
+      // 完整照片：整張畫面非常緩慢地推近 3%，照片四周仍保留邊界，不會被裁到
+      const k = cfg.transition === 'none' ? 0 : lt / seg.dur;
+      const z = 1 + 0.03 * k;
+      ctx.drawImage(p.canvas, (W - W * z) / 2, (H - H * z) / 2, W * z, H * z);
     } else if (p?.canvas) {
       const k = cfg.transition === 'none' ? 0 : lt / seg.dur; // Ken Burns 緩慢推近
       const z = 1 + 0.1 * k;
@@ -142,7 +227,7 @@ export class VideoEngine {
       ctx.fillRect(0, 0, W, H);
     }
     if (seg.kind === 'intro' || seg.kind === 'outro') {
-      ctx.fillStyle = 'rgba(0,0,0,.55)';
+      ctx.fillStyle = cfg.layout === 'fill' ? 'rgba(0,0,0,.55)' : 'rgba(0,0,0,.35)';
       ctx.fillRect(0, 0, W, H);
       const text = seg.kind === 'intro' ? cfg.introTitle : cfg.outroText;
       const sub = seg.kind === 'intro' ? cfg.introSub : '';
@@ -156,7 +241,8 @@ export class VideoEngine {
       const size = 46 * u;
       ctx.font = `700 ${size}px ${FONTS.sans}`;
       const text = this.typed(seg.clip.caption, lt);
-      const y = H - (cfg.ratio === '16:9' ? 120 : 300) * u + a.dy;
+      const band = this.captionBand(seg);
+      const y = band ? H - Math.round(Math.min(W, H) * 0.045) - band + 30 * u + a.dy : H - (cfg.ratio === '16:9' ? 120 : 300) * u + a.dy;
       ctx.fillStyle = 'rgba(0,0,0,.45)';
       const tw = Math.min(W * 0.86, ctx.measureText(seg.clip.caption).width + 60 * u);
       ctx.fillRect((W - tw) / 2, y - 18 * u, tw, size * 1.6 + 10 * u);

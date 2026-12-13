@@ -25,7 +25,8 @@ function face(ctx, pts, fillStyle) {
 }
 
 const T30 = Math.tan(Math.PI / 6);
-const CW = 1.22; // 相框寬度（以地台半寬為單位），讓地台與樹木露出更多
+const CW = 1.45; // 相框寬度（以地台半寬為單位）：特寫構圖，相框是畫面主角
+const PLINTH_H = 0.22; // 地台厚度
 
 // 依照片比例決定相框比例（限制在 3:4 ～ 3:2 之間，避免太細長）
 function cardAspect(env, i) {
@@ -34,27 +35,22 @@ function cardAspect(env, i) {
   return Math.min(1.5, Math.max(0.75, a));
 }
 
-// 在指定方框內放得下的地台半寬
-function fitDiorama(env, i, box, pinSpace) {
-  const a = cardAspect(env, i);
-  const k = CW / a + T30 + 0.3 + 0.14; // 相框高 + 地台頂面 + 地台厚度 + 陰影（皆以半寬 c 為單位）
-  return Math.min((box.w / 2) * 0.96, (box.h - pinSpace) / k);
-}
-
 // 等角地台（純地形，不再把照片扭曲貼到頂面）
-function plinth(ctx, cx, cy, c, theme, rnd) {
+function plinth(ctx, cx, cy, c, theme, rnd, { shadow = true } = {}) {
   const s = c * T30;
-  const height = c * 0.3;
+  const height = c * PLINTH_H;
   const R = [cx + c, cy];
   const B = [cx, cy + s];
   const L = [cx - c, cy];
   const Tp = [cx, cy - s];
-  ctx.save();
-  ctx.fillStyle = 'rgba(0,0,0,.12)';
-  ctx.beginPath();
-  ctx.ellipse(cx, cy + s + height + c * 0.04, c * 0.9, s * 0.32, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  if (shadow) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,.1)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + s + height + c * 0.03, c * 0.85, s * 0.22, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
   const grassH = c * 0.05;
   const g = ctx.createLinearGradient(0, cy, 0, cy + s + height);
   g.addColorStop(0, theme.soil1);
@@ -66,7 +62,7 @@ function plinth(ctx, cx, cy, c, theme, rnd) {
   ctx.save();
   for (let i = 0; i < 22; i++) {
     const t = rnd();
-    const d = grassH + c * 0.03 + rnd() * (height - grassH - c * 0.06);
+    const d = grassH + c * 0.03 + rnd() * Math.max(0, height - grassH - c * 0.06);
     const left = rnd() > 0.5;
     const ax = left ? L[0] + (B[0] - L[0]) * t : B[0] + (R[0] - B[0]) * t;
     const ay = left ? L[1] + (B[1] - L[1]) * t + d : B[1] + (R[1] - B[1]) * t + d;
@@ -77,7 +73,6 @@ function plinth(ctx, cx, cy, c, theme, rnd) {
   }
   ctx.restore();
   face(ctx, [Tp, R, B, L], theme.top);
-  // 頂面小草點／雪點，增加質感
   ctx.save();
   ctx.fillStyle = 'rgba(255,255,255,.18)';
   for (let i = 0; i < 40; i++) {
@@ -101,52 +96,51 @@ function plinth(ctx, cx, cy, c, theme, rnd) {
   return { Tp, R, B, L, s, height };
 }
 
-// 一組微縮場景：地台 + 正立的照片相框（照片不變形、文字保持可讀）+ 前後樹木
-function diorama(ctx, env, cx, cy, c, imgIndex, theme, rnd, opts = {}) {
-  const p = plinth(ctx, cx, cy, c, theme, rnd);
+// 一組微縮場景（特寫）：大張正立相框立在地台上，照片不變形、不被任何文字蓋住
+// cardTop / cw：相框左上角的 y 與相框寬度
+function diorama(ctx, env, cx, cardTop, cw, imgIndex, theme, rnd, opts = {}) {
+  const a = cardAspect(env, imgIndex);
+  const ch = cw / a;
+  const c = cw / CW;
+  const baseY = cardTop + ch;
+  const cy = baseY - c * T30 * 0.28;
   const snowy = theme === THEMES.snow;
   const treeN = opts.trees ?? 4;
-  // 後方樹木（在相框後面）
-  const back = [[-0.78, -0.08], [0.76, -0.1], [-0.5, -0.24], [0.52, -0.26]];
-  back.slice(0, Math.min(4, treeN)).forEach(([dx, dy]) => tree(ctx, cx + dx * c, cy + dy * c, c * (0.07 + rnd() * 0.03), snowy, rnd));
-  // 相框：底部立在地台中央
-  const a = cardAspect(env, imgIndex);
-  const cw = c * CW;
-  const ch = cw / a;
-  const pad = cw * 0.035;
+  const phase = opts.phase || 'all'; // 'base'：只畫地台；'card'：只畫相框；同一列先畫完地台再畫相框，避免互相遮住
+  let p = { s: c * T30 };
+  if (phase !== 'card') {
+    p = plinth(ctx, cx, cy, c, theme, rnd, opts);
+    // 後方樹木（相框兩側）
+    const back = [[-0.86, -0.04], [0.85, -0.06], [-0.62, -0.2], [0.63, -0.22]];
+    back.slice(0, Math.min(4, treeN)).forEach(([dx, dy]) => tree(ctx, cx + dx * c, cy + dy * c, c * (0.06 + rnd() * 0.025), snowy, rnd));
+  }
+  if (phase === 'base') return { cardTop, cardX: cx - cw / 2, cardW: cw, cardH: ch, baseY, c, ...p };
+  const pad = cw * 0.03;
   const x = cx - cw / 2;
-  const baseY = cy + p.s * 0.28;
-  const y = baseY - ch;
-  // 相框在地台上的影子（往右後方）
+  // 相框在地台上的影子
   ctx.save();
-  ctx.fillStyle = 'rgba(0,0,0,.2)';
+  ctx.fillStyle = 'rgba(0,0,0,.18)';
   ctx.beginPath();
   ctx.moveTo(x, baseY);
   ctx.lineTo(x + cw, baseY);
-  ctx.lineTo(x + cw + c * 0.16, baseY - c * 0.09);
-  ctx.lineTo(x + c * 0.16, baseY - c * 0.09);
+  ctx.lineTo(x + cw + c * 0.12, baseY - c * 0.07);
+  ctx.lineTo(x + c * 0.12, baseY - c * 0.07);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
-  // 支架
-  ctx.save();
-  ctx.fillStyle = '#6b4a2f';
-  const legW = c * 0.035;
-  [0.18, 0.82].forEach((t) => ctx.fillRect(x + cw * t - legW / 2, baseY - c * 0.02, legW, c * 0.08));
-  ctx.restore();
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,.28)';
-  ctx.shadowBlur = c * 0.06;
-  ctx.shadowOffsetY = c * 0.025;
+  ctx.shadowBlur = cw * 0.04;
+  ctx.shadowOffsetY = cw * 0.015;
   ctx.fillStyle = '#fffdf8';
-  roundRectPath(ctx, x, y, cw, ch, c * 0.025);
+  roundRectPath(ctx, x, cardTop, cw, ch, cw * 0.018);
   ctx.fill();
   ctx.restore();
-  photo(ctx, env, imgIndex, x + pad, y + pad, cw - pad * 2, ch - pad * 2);
-  // 前方樹木（在相框兩側下緣，營造立體深度）
-  const front = [[-0.55, 0.3], [0.56, 0.28], [-0.3, 0.44], [0.32, 0.43]];
-  if (treeN > 4) front.slice(0, treeN - 4).forEach(([dx, dy]) => tree(ctx, cx + dx * c, cy + dy * c, c * (0.06 + rnd() * 0.02), snowy, rnd));
-  return { cardTop: y, cardX: x, cardW: cw, cardH: ch, baseY, ...p };
+  photo(ctx, env, imgIndex, x + pad, cardTop + pad, cw - pad * 2, ch - pad * 2);
+  // 前方樹木（地台前緣，不蓋到照片）
+  const front = [[-0.5, 0.36], [0.52, 0.34], [-0.25, 0.46], [0.27, 0.45]];
+  if (treeN > 4) front.slice(0, treeN - 4).forEach(([dx, dy]) => tree(ctx, cx + dx * c, cy + dy * c, c * (0.05 + rnd() * 0.02), snowy, rnd));
+  return { cardTop, cardX: x, cardW: cw, cardH: ch, baseY, c, ...p };
 }
 
 function shade(g, ctx, cy, s, h, theme) {
@@ -181,37 +175,47 @@ function tree(ctx, x, y, r, snowy, rnd) {
   ctx.restore();
 }
 
-// 地點名牌：正立的膠囊標籤，壓在相框上緣，一定水平好讀
-function tag(ctx, env, x, y, text, color, maxW) {
+// 地點名牌：獨立放在相框「上方」（留空隙），不壓在照片上；一定水平好讀
+const TAG_H = 64; // 名牌高度（以 u 為單位）
+const TAG_GAP = 16;
+function tagSpace(env) {
+  return (TAG_H + TAG_GAP) * env.u;
+}
+function tag(ctx, env, cx, cardTop, text, color, maxW) {
   const { u } = env;
   if (!text) return;
+  const hgt = TAG_H * u;
+  const y = cardTop - TAG_GAP * u - hgt / 2;
   ctx.save();
-  let size = 30 * u;
-  ctx.font = font(env, size, 700, 'sans');
+  let size = 34 * u;
+  ctx.font = font(env, size, 800, 'sans');
   let tw = ctx.measureText(text).width;
-  const limit = maxW - 70 * u;
+  const limit = maxW - 80 * u;
   if (tw > limit) {
-    size = Math.max(18 * u, size * (limit / tw));
-    ctx.font = font(env, size, 700, 'sans');
+    size = Math.max(20 * u, size * (limit / tw));
+    ctx.font = font(env, size, 800, 'sans');
     tw = ctx.measureText(text).width;
   }
-  const hgt = size + 26 * u;
-  const w = Math.min(maxW, tw + 64 * u);
-  ctx.shadowColor = 'rgba(0,0,0,.25)';
+  const w = Math.min(maxW, tw + 84 * u);
+  ctx.shadowColor = 'rgba(0,0,0,.22)';
   ctx.shadowBlur = 12 * u;
   ctx.shadowOffsetY = 3 * u;
   ctx.fillStyle = '#fff';
-  roundRectPath(ctx, x - w / 2, y - hgt / 2, w, hgt, hgt / 2);
+  roundRectPath(ctx, cx - w / 2, y - hgt / 2, w, hgt, hgt / 2);
   ctx.fill();
   ctx.shadowColor = 'transparent';
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.arc(x - w / 2 + 24 * u, y, 8 * u, 0, Math.PI * 2);
+  ctx.arc(cx - w / 2 + 30 * u, y, 10 * u, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(cx - w / 2 + 30 * u, y, 4 * u, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#222';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, x + 10 * u, y + 1 * u, w - 60 * u);
+  ctx.fillText(text, cx + 14 * u, y + 1 * u, w - 70 * u);
   ctx.restore();
 }
 
@@ -289,9 +293,9 @@ function titleArea(ctx, env, y) {
   const { W, u, pal } = env;
   if (!env.showText) return;
   const t = textOr(env, 'title', '微縮旅行世界');
-  headline(ctx, env, t.text, 60 * u, y, W - 120 * u, 140 * u, { color: pal.ink, size: 86 * u, maxLines: 2, align: 'center' });
+  headline(ctx, env, t.text, 60 * u, y, W - 120 * u, 100 * u, { color: pal.ink, size: 76 * u, maxLines: 1, align: 'center' });
   const sub = textOr(env, 'subtitle', '');
-  if (sub.text) drawText(ctx, sub.text, 60 * u, y + 130 * u, W - 120 * u, { font: font(env, 30 * u, 500, 'sans'), size: 30 * u, color: pal.muted, align: 'center', maxLines: 1 });
+  if (sub.text) drawText(ctx, sub.text, 60 * u, y + 100 * u, W - 120 * u, { font: font(env, 30 * u, 500, 'sans'), size: 30 * u, color: pal.muted, align: 'center', maxLines: 1 });
 }
 
 const commonFields = () => [
@@ -301,11 +305,18 @@ const commonFields = () => [
   field('effect', '環境效果', 'clouds', { type: 'select', options: Object.entries(EFFECTS) }),
 ];
 
+// 標題區高度（顯示文字時）
+function titleSpace(env) {
+  const { u } = env;
+  if (!env.showText) return 40 * u;
+  return env.landscape ? 170 * u : 220 * u;
+}
+
 const single = {
   id: 'single',
-  name: '單一景點微縮',
+  name: '單一景點微縮（特寫）',
   slots: 1,
-  fields: [...commonFields(), field('pin', '地點標示', () => placeList()[0] || ''), field('trees', '樹木數量（0-8）', '6', { type: 'number', min: 0, max: 8 })],
+  fields: [...commonFields(), field('pin', '地點名稱（顯示在照片上方）', () => placeList()[0] || ''), field('trees', '樹木數量（0-8）', '6', { type: 'number', min: 0, max: 8 })],
   render(ctx, env) {
     const { W, H, u } = env;
     const rnd = mulberry32(7);
@@ -313,19 +324,21 @@ const single = {
     const theme = THEMES[val(env, 'theme')] || THEMES.grass;
     const eff = val(env, 'effect');
     if (eff === 'clouds') effects(ctx, env, 'clouds', mulberry32(3));
-    const top = env.showText ? (env.landscape ? 210 * u : 260 * u) : 60 * u;
-    titleArea(ctx, env, env.landscape ? 40 * u : 80 * u);
-    const box = { x: 60 * u, y: top, w: W - 120 * u, h: H - top - 70 * u };
-    const c = fitDiorama(env, 0, box, 40 * u);
+    titleArea(ctx, env, env.landscape ? 30 * u : 60 * u);
+    const hasPin = env.showText && val(env, 'pin');
+    const top = titleSpace(env) + (hasPin ? tagSpace(env) : 0);
     const a = cardAspect(env, 0);
-    const totalH = c * (CW / a + T30 + 0.3 + 0.14);
-    const cy = box.y + 40 * u + (box.h - 40 * u - totalH) / 2 + c * (CW / a) - T30 * c * 0.28;
-    const d = diorama(ctx, env, W / 2, cy, c, 0, theme, rnd, { trees: Math.min(8, Math.max(0, +val(env, 'trees') || 0)) });
+    // 特寫：相框盡量放大；地台只露出上半部，下緣可以超出畫面
+    const availH = H - top - 30 * u;
+    const cw = Math.min(W * (env.landscape ? 0.9 : 0.86), availH / (1 / a + 0.2));
+    const ch = cw / a;
+    const cardTop = top + Math.max(0, (availH - ch - cw * 0.2) / 2);
+    const d = diorama(ctx, env, W / 2, cardTop, cw, 0, theme, rnd, { trees: Math.min(8, Math.max(0, +val(env, 'trees') || 0)), shadow: false });
     if (eff === 'steam') {
-      steam(ctx, d.cardX - c * 0.05, d.baseY, c * 1.2, u);
-      steam(ctx, d.cardX + d.cardW + c * 0.05, d.baseY, c, u);
+      steam(ctx, d.cardX - d.c * 0.05, d.baseY, d.c * 1.1, u);
+      steam(ctx, d.cardX + d.cardW + d.c * 0.05, d.baseY, d.c, u);
     }
-    if (env.showText) tag(ctx, env, W / 2, d.cardTop, val(env, 'pin'), env.pal.accent, d.cardW * 0.9);
+    if (hasPin) tag(ctx, env, W / 2, cardTop, val(env, 'pin'), env.pal.accent, W - 80 * u);
     if (eff === 'snow' || eff === 'sakura') effects(ctx, env, eff, mulberry32(11));
     notice(ctx, env);
   },
@@ -335,7 +348,7 @@ const multi = {
   id: 'multi',
   name: '多景點組合',
   slots: 4,
-  fields: [...commonFields(), area('pins', '地點標示（每行一個，對應照片 1-4）', () => placeList().slice(0, 4).join('\n')), field('route', '顯示路線虛線', 'yes', { type: 'select', options: [['yes', '顯示'], ['no', '不顯示']] })],
+  fields: [...commonFields(), area('pins', '地點名稱（每行一個，對應照片 1-4，顯示在照片上方）', () => placeList().slice(0, 4).join('\n')), field('route', '顯示路線虛線', 'yes', { type: 'select', options: [['yes', '顯示'], ['no', '不顯示']] })],
   render(ctx, env) {
     const { W, H, u, pal } = env;
     const rnd = mulberry32(21);
@@ -346,28 +359,32 @@ const multi = {
     titleArea(ctx, env, env.landscape ? 30 * u : 60 * u);
     const pins = val(env, 'pins').split(/\n/).map((s) => s.trim());
     const n = Math.max(1, env.page.slots.filter((s) => s.assetId).length || (env.preview ? 4 : 1));
-    const top = env.showText ? (env.landscape ? 200 * u : 250 * u) : 50 * u;
-    const area0 = { x: 40 * u, y: top, w: W - 80 * u, h: H - top - 60 * u };
+    const showPins = env.showText;
+    const tsp = showPins ? tagSpace(env) : 0;
+    const top = titleSpace(env);
+    const area0 = { x: 24 * u, y: top, w: W - 48 * u, h: H - top - 40 * u };
     const cols = env.landscape ? n : n === 1 ? 1 : 2;
     const rows = Math.ceil(n / cols);
     const cellW = area0.w / cols;
-    const cellH = area0.h / rows;
-    const pinSpace = 36 * u;
-    const cells = Array.from({ length: n }, (_, i) => {
-      const r = Math.floor(i / cols);
-      // 每一列從左到右；第二列反向，路線成「之」字
-      const col = r % 2 ? cols - 1 - (i % cols) : i % cols;
-      const cnt = Math.min(cols, n - r * cols);
-      const offset = (cols - cnt) * cellW / 2;
-      return { x: area0.x + offset + col * cellW, y: area0.y + r * cellH, w: cellW, h: cellH };
-    });
-    const cs = cells.map((b, i) => fitDiorama(env, i, { ...b, w: b.w * 0.94, h: b.h * 0.96 }, pinSpace));
-    const c = Math.min(...cs);
-    const layout = cells.map((b, i) => {
-      const a = cardAspect(env, i);
-      const totalH = c * (CW / a + T30 + 0.3 + 0.14);
-      const cy = b.y + pinSpace + (b.h - pinSpace - totalH) / 2 + c * (CW / a) - T30 * c * 0.28;
-      return { x: b.x + b.w / 2, cy };
+    const idx = Array.from({ length: n }, (_, i) => i);
+    const rowItems = Array.from({ length: rows }, (_, r) => idx.slice(r * cols, r * cols + cols));
+    // 特寫：相框寬度由版面推算；下一列的相框可以壓住上一列地台的下緣（越前面越近）
+    const OVER = 0.1; // 每列底下保留的地台高度（相框寬度倍數）
+    // 最後一列的地台下緣可以稍微超出畫面（特寫鏡頭）
+    const sumK = rowItems.reduce((s, it) => s + 1 / Math.min(...it.map((i) => cardAspect(env, i))) + OVER, 0);
+    const cw = Math.min(cellW * 0.9, (area0.h - rows * tsp) / sumK);
+    const usedH = rows * tsp + cw * sumK;
+    let y = area0.y + Math.max(0, (area0.h - usedH) / 2);
+    const layout = [];
+    rowItems.forEach((it, r) => {
+      const rowCh = Math.max(...it.map((i) => cw / cardAspect(env, i)));
+      const offset = ((cols - it.length) * cellW) / 2;
+      it.forEach((i, k) => {
+        const col = r % 2 ? it.length - 1 - k : k; // 第二列反向，路線成「之」字
+        const ch = cw / cardAspect(env, i);
+        layout[i] = { x: area0.x + offset + col * cellW + cellW / 2, cardTop: y + tsp + (rowCh - ch) };
+      });
+      y += tsp + rowCh + cw * OVER;
     });
     if (val(env, 'route') !== 'no' && n > 1) {
       ctx.save();
@@ -376,17 +393,22 @@ const multi = {
       ctx.lineCap = 'round';
       ctx.setLineDash([2 * u, 16 * u]);
       ctx.beginPath();
-      layout.forEach(({ x, cy }, i) => (i ? ctx.lineTo(x, cy + c * 0.75) : ctx.moveTo(x, cy + c * 0.75)));
+      layout.forEach(({ x, cardTop }, i) => {
+        const yy = cardTop + cw / cardAspect(env, i) / 2;
+        i ? ctx.lineTo(x, yy) : ctx.moveTo(x, yy);
+      });
       ctx.stroke();
       ctx.restore();
     }
-    const order = layout.map((_, i) => i).sort((a, b) => layout[a].cy - layout[b].cy);
     const res = [];
-    for (const i of order) {
-      res[i] = diorama(ctx, env, layout[i].x, layout[i].cy, c, i, theme, rnd, { trees: 4 });
-      if (eff === 'steam') steam(ctx, res[i].cardX + res[i].cardW + c * 0.02, res[i].baseY, c * 0.8, u);
+    for (const it of rowItems) {
+      for (const i of it) diorama(ctx, env, layout[i].x, layout[i].cardTop, cw, i, theme, rnd, { trees: 4, shadow: false, phase: 'base' });
+      for (const i of it) {
+        res[i] = diorama(ctx, env, layout[i].x, layout[i].cardTop, cw, i, theme, rnd, { trees: 4, shadow: false, phase: 'card' });
+        if (eff === 'steam') steam(ctx, res[i].cardX + res[i].cardW + res[i].c * 0.02, res[i].baseY, res[i].c * 0.8, u);
+        if (showPins) tag(ctx, env, layout[i].x, layout[i].cardTop, pins[i] || (env.preview ? `地點 ${i + 1}` : ''), pal.accent, cellW * 0.96);
+      }
     }
-    if (env.showText) for (const i of order) tag(ctx, env, layout[i].x, res[i].cardTop, pins[i] || (env.preview ? `地點 ${i + 1}` : ''), pal.accent, res[i].cardW * 0.92);
     if (eff === 'snow' || eff === 'sakura') effects(ctx, env, eff, mulberry32(13));
     notice(ctx, env);
   },

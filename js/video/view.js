@@ -6,6 +6,7 @@ import { formatBytes } from '../core/assets.js';
 
 const cfg = {
   ratio: '9:16',
+  layout: 'fit', // fit：照片完整顯示＋模糊背景；fill：滿版裁切
   duration: 15,
   transition: 'fade',
   textAnim: 'rise',
@@ -125,6 +126,7 @@ export function videoView(main) {
         h('h3', {}, '影片設定'),
         h('label', { class: 'field' }, h('span', {}, '比例'), sel('ratio', Object.entries(VIDEO_RATIOS).map(([k, v]) => [k, v.name]))),
         h('label', { class: 'field' }, h('span', {}, '長度（秒）'), h('div', { class: 'row' }, ...[15, 30, 60].map((n) => h('button', { class: 'chip', onclick: () => ((cfg.duration = n), (customDur.value = n), refreshInfo()) }, `${n}s`)), customDur)),
+        h('label', { class: 'field' }, h('span', {}, '照片顯示'), sel('layout', [['fit', '完整照片（不裁切，模糊背景）'], ['fill', '滿版（會裁掉邊緣）']])),
         h('label', { class: 'field' }, h('span', {}, '轉場'), sel('transition', [['fade', '淡入淡出＋緩慢推近'], ['slide', '左右滑動'], ['none', '無']])),
         h('label', { class: 'field' }, h('span', {}, '文字動畫'), sel('textAnim', [['rise', '淡入上升'], ['type', '打字機'], ['none', '無']])),
         h('label', { class: 'field' }, h('span', {}, '片頭標題'), h('input', { class: 'input', value: cfg.introTitle, oninput: (e) => ((cfg.introTitle = e.target.value), refreshInfo()) })),
