@@ -133,8 +133,10 @@ export class VideoEngine {
     if (seg.kind === 'clip' && a.kind === 'video') {
       const v = document.createElement('video');
       v.muted = true;
+      v.defaultMuted = true;
       v.playsInline = true;
       v.setAttribute('playsinline', '');
+      v.setAttribute('muted', '');
       v.preload = 'auto';
       v.src = a.url;
       await new Promise((res) => {

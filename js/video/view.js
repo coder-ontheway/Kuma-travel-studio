@@ -19,6 +19,7 @@ const cfg = {
   clips: [],
 };
 let musicFile = null;
+const seenAssets = new Set(); // 已經出現過的素材，用來判斷哪些是新上傳的
 
 export function videoView(main) {
   const usable = state.assets.filter((a) => !a.error);
@@ -26,7 +27,18 @@ export function videoView(main) {
   if (!cfg.introSub) cfg.introSub = [state.info.country, state.info.city].filter(Boolean).join(' · ');
   // 預設選取前 10 個素材
   cfg.clips = cfg.clips.filter((c) => usable.some((a) => a.id === c.assetId));
-  if (!cfg.clips.length) cfg.clips = usable.slice(0, 10).map((a) => ({ assetId: a.id, caption: a.caption || a.place || '', trimStart: 0 }));
+  const clipOf = (a) => ({ assetId: a.id, caption: a.caption || a.place || '', trimStart: 0 });
+  if (!cfg.clips.length) {
+    // 預設選取前 12 個素材（影片一定放進去）
+    const vids = usable.filter((a) => a.kind === 'video');
+    const pics = usable.filter((a) => a.kind !== 'video');
+    const pick = new Set([...vids, ...pics].slice(0, 12).map((a) => a.id));
+    cfg.clips = usable.filter((a) => pick.has(a.id)).map(clipOf);
+  } else {
+    // 之後才上傳的素材（例如影片）自動加到最後
+    for (const a of usable) if (!seenAssets.has(a.id) && !cfg.clips.some((c) => c.assetId === a.id)) cfg.clips.push(clipOf(a));
+  }
+  usable.forEach((a) => seenAssets.add(a.id));
 
   const mime = pickMime();
   const canvas = h('canvas', { class: 'video-canvas', 'aria-label': '短影音預覽' });
@@ -103,9 +115,25 @@ export function videoView(main) {
       }),
     );
     refreshInfo();
+    renderPicker();
   };
 
-  const addSel = h('select', { class: 'input input-sm', onchange: (e) => { const a = usable.find((x) => x.id === e.target.value); if (a) cfg.clips.push({ assetId: a.id, caption: a.caption || a.place || '', trimStart: 0 }); e.target.value = ''; renderClips(); } }, h('option', { value: '' }, '＋ 加入素材…'), usable.map((a, i) => h('option', { value: a.id }, `${i + 1}. ${a.kind === 'video' ? '🎬' : '🖼️'} ${a.place || a.name}`)));
+  // 用縮圖點選加入素材（照片或影片都可以，同一個素材可以加入多次）
+  const addGrid = h('div', { class: 'clip-picker' });
+  const renderPicker = () =>
+    addGrid.replaceChildren(
+      ...usable.map((a, i) => {
+        const n = cfg.clips.filter((c) => c.assetId === a.id).length;
+        return h(
+          'button',
+          { class: `pick ${n ? 'picked' : ''}`, title: a.place || a.name, 'aria-label': `加入 ${a.kind === 'video' ? '影片' : '照片'} ${i + 1}`, onclick: () => (cfg.clips.push(clipOf(a)), renderClips()) },
+          h('img', { src: a.thumbUrl || '', alt: '' }),
+          a.kind === 'video' ? h('span', { class: 'pick-badge' }, `🎬 ${a.duration ? Math.round(a.duration) + 's' : ''}`) : null,
+          n ? h('span', { class: 'pick-count' }, `×${n}`) : null,
+        );
+      }),
+    );
+  const addSel = h('div', {}, h('p', { class: 'small muted' }, '＋ 點縮圖加入素材（照片、影片都可以）'), addGrid);
 
   const sel = (key, opts, cast = (v) => v) => h('select', { class: 'input', onchange: (e) => ((cfg[key] = cast(e.target.value)), refreshInfo(), previewOnce()) }, opts.map(([v, l]) => h('option', { value: v, selected: String(cfg[key]) === String(v) }, l)));
   const stopBtn = h('button', { class: 'btn' }, '■ 停止');

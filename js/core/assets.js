@@ -72,48 +72,102 @@ async function makeImageAsset(file) {
   return a;
 }
 
+// 沒辦法擷取影片畫面時用的縮圖（影片本身仍可使用）
+async function videoPlaceholderThumb(name) {
+  const c = document.createElement('canvas');
+  c.width = 360;
+  c.height = 240;
+  const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 360, 240);
+  g.addColorStop(0, '#3b3a46');
+  g.addColorStop(1, '#1d1c24');
+  x.fillStyle = g;
+  x.fillRect(0, 0, 360, 240);
+  x.fillStyle = '#fff';
+  x.font = '64px sans-serif';
+  x.textAlign = 'center';
+  x.fillText('🎬', 180, 120);
+  x.font = '18px sans-serif';
+  x.fillText(name.length > 26 ? name.slice(0, 24) + '…' : name, 180, 190);
+  const url = URL.createObjectURL(await canvasToBlob(c));
+  c.width = c.height = 0;
+  return url;
+}
+
+// 讀取影片資訊與縮圖。
+// iPhone／iPad 的 Safari 對「不在畫面上、沒有播放」的影片常常不會解碼畫面（seeked 事件不會來），
+// 所以：先等 seeked；等不到就用靜音播放一下取得畫面；還是不行就用預設縮圖——只要讀得到影片長度，影片就可以使用。
 function makeVideoAsset(file) {
   return new Promise((resolve) => {
     const a = { id: uid('vid'), kind: 'video', name: file.name, file, place: '', caption: '', size: file.size, trimStart: 0, trimEnd: 0 };
     a.url = URL.createObjectURL(file);
     const v = document.createElement('video');
     v.muted = true;
+    v.defaultMuted = true;
     v.playsInline = true;
-    v.preload = 'metadata';
+    v.setAttribute('playsinline', '');
+    v.setAttribute('muted', '');
+    v.preload = 'auto';
     let done = false;
-    const finish = (err) => {
+    let gotMeta = false;
+    const timers = [];
+    const finish = async (err) => {
       if (done) return;
       done = true;
+      timers.forEach(clearTimeout);
       if (err) a.error = err;
+      else if (!a.thumbUrl) a.thumbUrl = await videoPlaceholderThumb(file.name);
+      try {
+        v.pause();
+      } catch {}
       v.removeAttribute('src');
       v.load();
       resolve(a);
     };
-    const timer = setTimeout(() => finish(/\.mov$/i.test(file.name) ? 'MOV 影片無法在此瀏覽器預覽（常見於 Chrome / Android 的 HEVC 編碼）。請改用 Safari，或先轉成 MP4（H.264）。' : '影片讀取逾時，可能格式不支援。'), 15000);
+    const grab = async () => {
+      if (done || a.thumbUrl || !v.videoWidth) return false;
+      try {
+        const c = scaledCanvas(v, v.videoWidth, v.videoHeight, THUMB_EDGE);
+        a.thumbUrl = URL.createObjectURL(await canvasToBlob(c));
+        c.width = c.height = 0;
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const fail = () => (/\.mov$/i.test(file.name) ? 'MOV 影片無法在此瀏覽器解碼（常見於 Chrome / Android 的 HEVC 編碼）。請改用 Safari，或先轉成 MP4（H.264）。' : '此瀏覽器無法解碼這個影片檔。建議使用 MP4（H.264）。');
+    // 整體逾時：有讀到影片長度就當作可用（用預設縮圖），否則才算錯誤
+    timers.push(setTimeout(() => finish(gotMeta ? undefined : fail()), 15000));
     v.onloadedmetadata = () => {
+      gotMeta = true;
       a.width = v.videoWidth;
       a.height = v.videoHeight;
       a.duration = v.duration;
       a.trimEnd = v.duration;
-      v.currentTime = Math.min(0.5, (v.duration || 1) / 3);
+      try {
+        v.currentTime = Math.min(0.5, (v.duration || 1) / 3);
+      } catch {}
+      // 2.5 秒內沒有畫面：改用靜音播放來強迫解碼（iPad／iPhone）
+      timers.push(
+        setTimeout(() => {
+          if (done) return;
+          v.play()
+            .then(() => new Promise((r) => setTimeout(r, 300)))
+            .then(async () => {
+              v.pause();
+              await grab();
+              finish();
+            })
+            .catch(() => finish());
+        }, 2500),
+      );
     };
     v.onseeked = async () => {
-      clearTimeout(timer);
-      try {
-        if (!v.videoWidth) throw new Error('no video track');
-        const c = scaledCanvas(v, v.videoWidth, v.videoHeight, THUMB_EDGE);
-        a.thumbUrl = URL.createObjectURL(await canvasToBlob(c));
-        c.width = c.height = 0;
-        finish();
-      } catch {
-        finish('影片可以讀取，但無法擷取畫面（可能是只有聲音或編碼不支援）。');
-      }
+      if (await grab()) finish();
     };
-    v.onerror = () => {
-      clearTimeout(timer);
-      finish(/\.mov$/i.test(file.name) ? 'MOV 影片無法在此瀏覽器解碼。請改用 Safari，或先轉成 MP4（H.264）。' : '此瀏覽器無法解碼這個影片檔。建議使用 MP4（H.264）。');
-    };
+    v.onerror = () => finish(fail());
     v.src = a.url;
+    v.load();
   });
 }
 
@@ -234,22 +288,57 @@ export async function getWorkImage(id) {
   }
 }
 
+// 取得影片某一格畫面。iPad／iPhone 可能不會因為 seek 而解碼，等不到時改用靜音播放取得畫面。
 function videoFrame(a, t) {
   return new Promise((resolve, reject) => {
     const v = document.createElement('video');
     v.muted = true;
+    v.defaultMuted = true;
     v.playsInline = true;
+    v.setAttribute('playsinline', '');
+    v.setAttribute('muted', '');
     v.preload = 'auto';
-    v.onloadeddata = () => (v.currentTime = Math.min(t, (v.duration || 1) - 0.05));
-    v.onseeked = () => {
+    let done = false;
+    const timers = [];
+    const end = (fn) => {
+      if (done) return;
+      done = true;
+      timers.forEach(clearTimeout);
       try {
-        resolve(scaledCanvas(v, v.videoWidth, v.videoHeight, 1920));
+        v.pause();
+      } catch {}
+      fn();
+      v.removeAttribute('src');
+      v.load();
+    };
+    const capture = () => {
+      if (!v.videoWidth) return end(() => reject(new Error('video')));
+      try {
+        const c = scaledCanvas(v, v.videoWidth, v.videoHeight, 1920);
+        end(() => resolve(c));
       } catch (e) {
-        reject(e);
+        end(() => reject(e));
       }
     };
-    v.onerror = () => reject(new Error('video'));
+    v.onloadedmetadata = () => {
+      try {
+        v.currentTime = Math.min(t, Math.max(0, (v.duration || 1) - 0.05));
+      } catch {}
+      timers.push(
+        setTimeout(() => {
+          if (done) return;
+          v.play()
+            .then(() => new Promise((r) => setTimeout(r, 300)))
+            .then(capture)
+            .catch(() => end(() => reject(new Error('video'))));
+        }, 2500),
+      );
+    };
+    v.onseeked = capture;
+    v.onerror = () => end(() => reject(new Error('video')));
+    timers.push(setTimeout(() => end(() => reject(new Error('video timeout'))), 12000));
     v.src = a.url;
+    v.load();
   });
 }
 
