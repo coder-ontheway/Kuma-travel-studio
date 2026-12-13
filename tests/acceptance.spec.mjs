@@ -374,6 +374,25 @@ test('13 短影音（實驗）：3 張照片錄製 5 秒 720p 影片', async () 
   test.info().annotations.push({ type: 'video', description: `${info.name} ${info.type} ${Math.round(info.size / 1024)}KB ${dur.toFixed(1)}s; 卡片下載、下載頁下載、ZIP 內含皆通過` });
 });
 
+test('13b 短影音可以加入影片素材（點縮圖加入）並錄製', async () => {
+  await page.goto('/#/video');
+  // 上傳的影片會出現在可加入的素材裡
+  const vidPick = page.locator('.clip-picker .pick', { has: page.locator('.pick-badge') });
+  await expect(vidPick).toHaveCount(1);
+  // 清空後只放「影片＋1 張照片」
+  while ((await page.locator('.clip').count()) > 0) await page.locator('.clip').last().getByRole('button', { name: '移除' }).click();
+  await vidPick.click();
+  await page.locator('.clip-picker .pick:not(:has(.pick-badge))').first().click();
+  await expect(page.locator('.clip')).toHaveCount(2);
+  await expect(page.locator('.clip').first()).toContainText('影片');
+  await page.locator('.video-layout input[type=number]').first().fill('5');
+  await page.getByRole('button', { name: '⏺ 錄製並輸出影片' }).click();
+  await expect(page.locator('.video-result')).toHaveCount(2, { timeout: 40_000 });
+  const v = page.locator('.video-result').first();
+  const dur = await v.evaluate(async (el) => { if (!isFinite(el.duration)) { el.currentTime = 1e6; await new Promise((r) => (el.ondurationchange = r)); } return el.duration; });
+  expect(dur).toBeGreaterThan(3.5);
+});
+
 test('14 清除本次所有素材與暫存', async () => {
   await page.goto('/');
   await page.getByRole('button', { name: '清除本次', exact: true }).click();
