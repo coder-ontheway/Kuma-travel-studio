@@ -22,6 +22,7 @@
 
 ```bash
 node tools/serve.mjs          # 打開 http://localhost:8080 檢查
+npm run stamp                 # 更新版本號，讓使用者的瀏覽器自動抓到新版（沒有 Node 可略過，最多晚 10 分鐘更新）
 git add -A && git commit -m "說明你改了什麼"
 git push                      # GitHub Pages 約 1 分鐘後自動更新
 ```
@@ -51,3 +52,8 @@ npm test
 - 打開瀏覽器開發者工具（F12）的 Console 看錯誤訊息。
 - 用 `git log` 找出改壞之前的版本，`git revert <commit>` 還原。
 - 也可以用任何 AI 助手（不限 Claude）閱讀這個專案；檔案都是一般 JavaScript，有中文註解。
+
+## 版本與快取
+
+GitHub Pages 會讓瀏覽器快取程式檔約 10 分鐘。網站開啟時會比對 `version.json`，發現新版本就自動更新快取並重新載入一次（已有素材時只提示，不打斷）。
+`npm run stamp` 會重新產生 `version.json` 和 `js/version.js`；`npm test` 會先檢查版本號是否已更新。頁尾會顯示目前版本號，方便確認手機是否已是新版。

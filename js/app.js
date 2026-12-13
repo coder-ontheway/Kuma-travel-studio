@@ -11,6 +11,7 @@ import { exportView } from './views/export.js';
 import { settingsView } from './views/settings.js';
 import { helpView } from './views/help.js';
 import { videoView } from './video/view.js';
+import { checkForUpdateOnStart, checkForUpdateLater, APP_VERSION } from './core/update.js';
 
 const STEPS = [
   ['#/upload', '1', '素材'],
@@ -128,6 +129,19 @@ function boot() {
   window.addEventListener('unhandledrejection', (e) => handleGlobalError(e.reason));
   state.generatedVideos = [];
   render();
+  // 有新版本時自動更新（剛開啟、還沒有素材時才會自動重新載入）
+  checkForUpdateOnStart();
+  let notified = false;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || notified) return;
+    checkForUpdateLater(() => {
+      notified = true;
+      if (!state.assets.length) return location.reload();
+      toast('網站已有新版本。下載完目前的作品後，重新整理頁面即可使用新版。', 'info', 10000);
+    });
+  });
+  const ver = document.getElementById('app-version');
+  if (ver) ver.textContent = `版本 ${APP_VERSION}`;
 }
 
 function handleGlobalError(err) {

@@ -344,6 +344,8 @@ test('12 AI 未設定時不影響基本功能；設定（模擬）代理後可�
 test('13 短影音（實驗）：3 張照片錄製 5 秒 720p 影片', async () => {
   await page.goto('/#/video');
   await S(async () => {});
+  // 預設「完整照片」：照片不裁切、字幕不蓋照片
+  await expect(page.locator('.field', { hasText: '照片顯示' }).locator('select')).toHaveValue('fit');
   // 只保留 3 段、長度 5 秒、省電模式
   while ((await page.locator('.clip').count()) > 3) await page.locator('.clip').last().getByRole('button', { name: '移除' }).click();
   await page.locator('.video-layout input[type=number]').first().fill('5');

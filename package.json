@@ -6,8 +6,9 @@
   "license": "UNLICENSED",
   "scripts": {
     "start": "node tools/serve.mjs",
-    "test": "playwright test",
-    "vendor": "node tools/vendor.mjs"
+    "test": "node tools/stamp.mjs --check && playwright test",
+    "vendor": "node tools/vendor.mjs",
+    "stamp": "node tools/stamp.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",
